@@ -1,1 +1,0 @@
-Run a Fedimint Guardian node on your Android phone

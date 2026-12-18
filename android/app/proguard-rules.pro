@@ -1,4 +1,4 @@
-# Proguard rules for F-Droid compatibility
+# Keep Google Play Core out of the release APK.
 # 
 # IMPORTANT: Do NOT add -keep rules for io.flutter.** classes.
 # This allows R8 to tree-shake unused Flutter embedding classes

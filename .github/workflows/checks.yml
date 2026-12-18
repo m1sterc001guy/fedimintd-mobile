@@ -8,44 +8,81 @@ on:
   pull_request:
     branches:
       - '**'
+  # Actions caches expire after 7 days without use. Twice a week keeps them alive.
+  schedule:
+    - cron: '17 6 * * 1,4'
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  checks:
+  dart:
+    name: Dart Formatting
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Read Flutter version
-        id: flutter-version
-        run: echo "version=$(cat .flutter-version)" >> $GITHUB_OUTPUT
+      - uses: cachix/install-nix-action@v31
 
-      # Dart format check
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+      # Shares the exact key written by android-build on master.
+      - name: Cache Flutter pub
+        uses: actions/cache@v4
         with:
-          flutter-version: ${{ steps.flutter-version.outputs.version }}
-          channel: 'stable'
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-flutter-${{ hashFiles('pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-flutter-
 
       - name: Get Flutter dependencies
-        run: flutter pub get
+        run: nix develop .#flutter --command flutter pub get
 
       - name: Check Dart formatting
-        run: dart format --set-exit-if-changed lib/
+        run: nix develop .#flutter --command dart format --set-exit-if-changed lib/
 
-      # Rust checks
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+  checks:
+    runs-on: ubuntu-latest
+    env:
+      # Drop DWARF debug info in dev/test builds: shrinks the Rust cache, which
+      # saves repo cache budget and restore time.
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
 
+      - uses: cachix/install-nix-action@v31
+
+      # See android-build/action.yml for why the hash is in the cache key.
+      - name: Enter the Nix shell
+        id: nix
+        run: |
+          nix develop .#rust --command true
+          drv="$(nix eval --raw ".#devShells.x86_64-linux.rust.drvPath")"
+          echo "shell=$(basename "$drv" | cut -c1-8)" >> "$GITHUB_OUTPUT"
+
+      # Fail fast on formatting before waiting on the Rust cache restore.
       - name: Check Rust formatting
         working-directory: rust/fedimintd_mobile
-        run: cargo fmt --check
+        run: nix develop .#rust --command cargo fmt --check
+
+      # `workspaces` has to name the crate directory. There is no workspace at
+      # the repo root, and the steps below run in rust/fedimintd_mobile with no
+      # --target-dir, so Cargo writes to `rust/fedimintd_mobile/target`.
+      #
+      # `cmd-format` makes it ask the Nix shell's cargo and rustc, not the runner's.
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/fedimintd_mobile
+          shared-key: checks-${{ steps.nix.outputs.shell }}
+          cmd-format: nix develop ${{ github.workspace }}#rust --command {0}
+          cache-bin: "false"
+          # Pull requests only read master's cache; see android-build/action.yml.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Run Clippy
         working-directory: rust/fedimintd_mobile
-        run: cargo clippy -- -D warnings
+        run: nix develop .#rust --command cargo clippy -- -D warnings
 
       - name: Run Rust tests
         working-directory: rust/fedimintd_mobile
-        run: cargo test
+        run: nix develop .#rust --command cargo test

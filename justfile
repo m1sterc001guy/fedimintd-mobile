@@ -1,3 +1,7 @@
+# Recipes reference $ROOT. The default Nix shell exports it, but the other
+# shells (android, verify) do not. Defining it here works in all of them.
+export ROOT := justfile_directory()
+
 generate:
   flutter_rust_bridge_codegen generate --rust-input=crate --rust-root=$ROOT/rust/fedimintd_mobile --dart-output=$ROOT/lib/
   # `freezed_annotation` requires this build step, which gives us rust-like pattern matching in dart's codegen
@@ -7,25 +11,17 @@ build-linux:
   $ROOT/scripts/build-linux.sh
 
 build-debug-apk:
-  $ROOT/docker/build-apk.sh debug
+  nix develop "$ROOT#android" --command $ROOT/scripts/build-android.sh debug
 
 build-release-apk:
-  $ROOT/docker/build-apk.sh release
-
-# Scan the latest APK for F-Droid compatibility (checks for Google Play Services dependencies)
-scan-apk:
-  #!/usr/bin/env bash
-  set -euo pipefail
-  APK=$(ls -t build/app/outputs/flutter-apk/fedimintd_mobile-*.apk 2>/dev/null | head -1)
-  if [ -z "$APK" ]; then
-    echo "No APK found. Run 'just build-debug-apk' first."
-    exit 1
-  fi
-  echo "Scanning: $APK"
-  fdroid scanner -v --exit-code "$APK"
+  nix develop "$ROOT#android" --command $ROOT/scripts/build-android.sh release
 
 run: build-linux
   flutter run
 
 test:
   flutter test
+
+# Rebuild a release and check that the published APK is identical
+verify-release tag file="":
+  nix develop "$ROOT#verify" --command $ROOT/scripts/verify-release.sh {{tag}} {{file}}
