@@ -32,19 +32,19 @@
 ## 📸 Screenshots
 
 <p align="center">
-  <img src="metadata/en-US/images/phoneScreenshots/1.png" alt="Welcome" width="250"/>
-  <img src="metadata/en-US/images/phoneScreenshots/2.png" alt="Onboarding" width="250"/>
-  <img src="metadata/en-US/images/phoneScreenshots/3.png" alt="Settings" width="250"/>
-  <img src="metadata/en-US/images/phoneScreenshots/4.png" alt="Backups" width="250"/>
-  <img src="metadata/en-US/images/phoneScreenshots/5.png" alt="Add Federation" width="250"/>
-  <img src="metadata/en-US/images/phoneScreenshots/6.png" alt="Invite Code" width="250"/>
-  <img src="metadata/en-US/images/phoneScreenshots/7.png" alt="Status" width="250"/>
-  <img src="metadata/en-US/images/phoneScreenshots/8.png" alt="Users" width="250"/>
-  <img src="metadata/en-US/images/phoneScreenshots/9.png" alt="Config" width="250"/>
-  <img src="metadata/en-US/images/phoneScreenshots/10.png" alt="Dashboard" width="250"/>
-  <img src="metadata/en-US/images/phoneScreenshots/11.png" alt="Dashboard Running" width="250"/>
-  <img src="metadata/en-US/images/phoneScreenshots/12.png" alt="Logs" width="250"/>
-  <img src="metadata/en-US/images/phoneScreenshots/13.png" alt="Session Info" width="250"/>
+  <img src="docs/screenshots/1.png" alt="Welcome" width="250"/>
+  <img src="docs/screenshots/2.png" alt="Onboarding" width="250"/>
+  <img src="docs/screenshots/3.png" alt="Settings" width="250"/>
+  <img src="docs/screenshots/4.png" alt="Backups" width="250"/>
+  <img src="docs/screenshots/5.png" alt="Add Federation" width="250"/>
+  <img src="docs/screenshots/6.png" alt="Invite Code" width="250"/>
+  <img src="docs/screenshots/7.png" alt="Status" width="250"/>
+  <img src="docs/screenshots/8.png" alt="Users" width="250"/>
+  <img src="docs/screenshots/9.png" alt="Config" width="250"/>
+  <img src="docs/screenshots/10.png" alt="Dashboard" width="250"/>
+  <img src="docs/screenshots/11.png" alt="Dashboard Running" width="250"/>
+  <img src="docs/screenshots/12.png" alt="Logs" width="250"/>
+  <img src="docs/screenshots/13.png" alt="Session Info" width="250"/>
 </p>
 
 ---
@@ -54,5 +54,7 @@
 - [Android](https://github.com/m1sterc001guy/fedimintd-mobile/releases)
 
 ---
+
+The Android releases are reproducible: you can [verify](./docs/verifying-releases.md) that the APK on GitHub and Zapstore was built from this source code.
 
 See [contributing](./docs/contributing.md) for getting setup with a development environment.

@@ -1,5 +1,5 @@
 name: "Android Build (Rust + Flutter)"
-description: "Sets up Rust, Flutter, NDK, builds Rust lib and Flutter APK"
+description: "Builds the Android app in the flake's `android` shell, like `just build-debug-apk`"
 inputs:
   mode:
     description: "Build mode: debug or release"
@@ -34,85 +34,55 @@ runs:
       shell: bash
       run: echo "sha8=$(echo ${GITHUB_SHA} | cut -c1-8)" >> $GITHUB_OUTPUT
 
-    # Clean runner disk to free space
-    - name: Free disk space & clean builds
-      shell: bash
-      run: |
-        echo "Cleaning up old caches and build artifacts..."
-        flutter clean || true
-        rm -rf android/.gradle android/build build
-        rm -rf ~/.pub-cache/*
-        rm -rf /usr/local/lib/android/sdk/system-images
-        rm -rf /usr/local/lib/android/sdk/platforms
-        rm -rf /usr/local/lib/android/sdk/build-tools
-        df -h
-
-    # Cache Rust dependencies
-    - name: Cache cargo registry
-      uses: actions/cache@v4
-      with:
-        path: ~/.cargo/registry
-        key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
-        restore-keys: |
-          ${{ runner.os }}-cargo-registry-
-
-    - name: Cache cargo git index
-      uses: actions/cache@v4
-      with:
-        path: ~/.cargo/git
-        key: ${{ runner.os }}-cargo-git-${{ hashFiles('**/Cargo.lock') }}
-        restore-keys: |
-          ${{ runner.os }}-cargo-git-
-
-    - name: Cache cargo target
-      uses: actions/cache@v4
-      with:
-        path: target
-        key: ${{ runner.os }}-cargo-target-${{ inputs.mode }}-${{ hashFiles('**/Cargo.lock') }}
-        restore-keys: |
-          ${{ runner.os }}-cargo-target-${{ inputs.mode }}-
-
     # Cache Flutter pub packages
     - name: Cache Flutter pub
       uses: actions/cache@v4
       with:
-        path: |
-          ~/.pub-cache
-          **/.dart_tool
+        path: ~/.pub-cache
         key: ${{ runner.os }}-flutter-${{ hashFiles('pubspec.lock') }}
         restore-keys: |
           ${{ runner.os }}-flutter-
 
-    - name: Read Flutter version
-      id: flutter-version
-      shell: bash
-      run: echo "version=$(cat .flutter-version)" >> $GITHUB_OUTPUT
+    - uses: cachix/install-nix-action@v31
 
-    - name: Set up Flutter
-      uses: subosito/flutter-action@v2
-      with:
-        flutter-version: ${{ steps.flutter-version.outputs.version }}
-        channel: 'stable'
-
-    - name: Set up Rust
-      uses: dtolnay/rust-toolchain@stable
-      with:
-        toolchain: stable
-        targets: aarch64-linux-android
-
-    - name: Install dependencies
+    # The hash changes whenever anything in the shell does. It goes into the cache
+    # key because CMake caches in target/ name the compiler by its store path.
+    - name: Enter the Nix shell
+      id: nix
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install -y zlib1g-dev clang libclang-dev libc6-dev-i386
+        nix develop .#android --command true
+        drv="$(nix eval --raw ".#devShells.x86_64-linux.android.drvPath")"
+        echo "shell=$(basename "$drv" | cut -c1-8)" >> "$GITHUB_OUTPUT"
+        echo "script=$(sha256sum scripts/build-android.sh | cut -c1-8)" >> "$GITHUB_OUTPUT"
 
-    - name: Install cargo-ndk
-      shell: bash
-      run: cargo install cargo-ndk || echo "cargo-ndk already installed"
-
-    - name: Install Flutter dependencies
-      shell: bash
-      run: flutter pub get
+    # Caches the cargo registry, the git index and the build artifacts.
+    #
+    # `workspaces` has to name the crate directory because there is no workspace
+    # at the repo root and Cargo writes to `rust/fedimintd_mobile/target`.
+    #
+    # Debug and release APKs build the same Rust library, so they share one key.
+    #
+    # Only master saves. GitHub lets every branch read master's caches but keeps
+    # a pull request's caches to itself, so letting pull requests save would fill
+    # the 10 GB repo-wide limit and evict everyone's entries, master's included.
+    #
+    # rust-cache hashes every CARGO*, RUST*, CC*, CFLAGS*, CXX* and CMAKE*
+    # variable into the key, so any that differs between master and the builds
+    # meant to reuse its cache makes every restore miss.
+    #
+    # The build script is in the key because it sets compiler flags. Without it, a
+    # new flag would recompile everything in every build.
+    #
+    # `cmd-format` makes it ask the Nix shell's cargo and rustc, not the runner's.
+    - name: Cache Rust build
+      uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: rust/fedimintd_mobile
+        shared-key: android-${{ steps.nix.outputs.shell }}-${{ steps.nix.outputs.script }}
+        cmd-format: nix develop ${{ github.workspace }}#android --command {0}
+        cache-bin: "false"
+        save-if: ${{ github.ref == 'refs/heads/master' }}
 
     - name: Update package ID for production release
       if: inputs.use-production-package-id == 'true'
@@ -122,31 +92,14 @@ runs:
         sed -i 's/namespace = ".*"/namespace = "org.fedimint.mobile"/' android/app/build.gradle.kts
         sed -i 's/applicationId = ".*"/applicationId = "org.fedimint.mobile"/' android/app/build.gradle.kts
 
-        # Update package in MainActivity.kt
+        # Update the package in every Kotlin source. scripts/release.sh already
+        # does this for tags, so that a rebuild of the tag gets the same APK.
         CURRENT_PACKAGE=$(grep '^package ' android/app/src/main/kotlin/io/fedimintd/MainActivity.kt | sed 's/package //')
-        sed -i "s/package ${CURRENT_PACKAGE}/package org.fedimint.mobile/" android/app/src/main/kotlin/io/fedimintd/MainActivity.kt
+        find android/app/src/main/kotlin -name '*.kt' -print0 \
+          | xargs -0 sed -i "s/^package ${CURRENT_PACKAGE}\$/package org.fedimint.mobile/"
 
         # Update APPLICATION_ID in Linux CMakeLists.txt
         sed -i 's/set(APPLICATION_ID ".*")/set(APPLICATION_ID "org.fedimint.mobile")/' linux/CMakeLists.txt
-
-    - name: Build Rust library for Android
-      shell: bash
-      run: |
-        ROOT="$(pwd)"
-        RUST_DIR="$ROOT/rust/fedimintd_mobile"
-        JNI_LIBS_DIR="$ROOT/android/app/src/main/jniLibs/arm64-v8a"
-        mkdir -p "$JNI_LIBS_DIR"
-
-        # cargo-ndk handles CC/CXX/AR/LINKER setup automatically.
-        # Only set bindgen args for header resolution.
-        export BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android="--sysroot=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot -I$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include -I$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android"
-
-        cd "$RUST_DIR"
-        # Platform 28 required: aws-lc-sys uses getentropy() which needs Android API 28+
-        cargo ndk -t arm64-v8a --platform 28 -o "$JNI_LIBS_DIR" build --release --target aarch64-linux-android
-        find "$JNI_LIBS_DIR" -mindepth 2 -type f -name '*.so' -exec mv {} "$JNI_LIBS_DIR" \;
-        find "$JNI_LIBS_DIR" -mindepth 1 -type d -empty -delete
-        cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$JNI_LIBS_DIR/" 2>/dev/null || true
 
     - name: Setup Release Keystore
       if: inputs.with-signing == 'true'
@@ -187,13 +140,20 @@ runs:
         echo "version_code=$VERSION_CODE" >> $GITHUB_OUTPUT
         echo "version_name=$VERSION_NAME" >> $GITHUB_OUTPUT
 
-    - name: Build Flutter APK
+    # scripts/verify-release.sh rebuilds releases at /tmp/fedimintd-mobile. It has
+    # to be the same path here, because the Dart compiler records it in the APK.
+    - name: Build the APK
       shell: bash
-      run: flutter build apk --${{ inputs.mode }}
+      run: |
+        mkdir /tmp/fedimintd-mobile
+        sudo mount --bind "$GITHUB_WORKSPACE" /tmp/fedimintd-mobile
+        cd /tmp/fedimintd-mobile
+        nix develop .#android --command ./scripts/build-android.sh ${{ inputs.mode }}
 
+    # zapstore.yaml finds the APK in the GitHub release by this name.
     - name: Rename APK
       if: inputs.with-signing == 'true'
       shell: bash
       run: |
-        mv build/app/outputs/flutter-apk/app-release.apk \
-        build/app/outputs/flutter-apk/fedimintd-mobile-${{ steps.version.outputs.version_name }}+${{ steps.version.outputs.version_code }}-${{ steps.slug.outputs.sha8 }}.apk
+        mv build/app/outputs/flutter-apk/fedimintd_mobile-*.apk \
+          "build/app/outputs/flutter-apk/fedimintd-mobile-${{ steps.version.outputs.version_name }}+${{ steps.version.outputs.version_code }}-${{ steps.slug.outputs.sha8 }}.apk"

@@ -1,4 +1,3 @@
-identifier: org.fedimint.mobile
 name: Fedimint
 summary: A federated ecash mint on your phone with QR-based setup, guardian management, and easy backups.
 description: |
@@ -11,7 +10,7 @@ description: |
   - Reliable backup and recovery
   - Built in Federation UI for managing and monitoring your federation
 repository: https://github.com/m1sterc001guy/fedimintd-mobile
-homepage: https://fedimint.org
+website: https://fedimint.org
 images:
  - ./assets/screenshots/backend.png
  - ./assets/screenshots/backup.png
@@ -27,5 +26,5 @@ images:
 icon: ./assets/images/fedimint-icon.png
 tags: [fedimint, e-cash, ecash, lightning, onchain, bitcoin]
 license: MIT
-assets:
- - fedimintd-mobile-\d+\.\d+\.\d+\+\d+-[0-9a-f]+\.apk
+match: 'fedimintd-mobile-\d+\.\d+\.\d+\+\d+-[0-9a-f]+\.apk$'
+metadata_sources: [github]
