@@ -1,0 +1,4 @@
+# Single source of truth for the Rust toolchain of Nix (flake.nix), CI and local
+# rustup. Keep `components` unset here: the Nix shells add what they need.
+[toolchain]
+channel = "1.93.0"

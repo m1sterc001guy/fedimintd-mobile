@@ -50,6 +50,8 @@ app.*.map.json
 **/*.db/
 **/client.db.lock
 
-# Docker build caches
+# Left over from the former Docker builds
 .docker-cache/
-.dart_tool.host/
+
+# Signing settings for zsp, which publishes to Zapstore. May contain a secret.
+.env
